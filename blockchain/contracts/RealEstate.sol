@@ -1,18 +1,18 @@
-// contracts/RealEstate.sol
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
 contract RealEstate {
     struct Transaction {
-        address buyer;  // anciennement owner
-        uint date;
-        uint price;
+        address from;     // seller
+        address to;       // buyer
+        uint timestamp;   // block timestamp
+        uint price;       // price in Wei
     }
 
     struct Property {
         uint id;
         string location;
-        uint price;
+        uint price;      // price in Wei
         address owner;
         bool forSale;
         Transaction[] transactions;
@@ -24,18 +24,17 @@ contract RealEstate {
     address public notary;
     address public contractOwner;
 
-    // Événements
     event PropertyAdded(uint indexed id, string location, uint price);
     event PropertyForSale(uint indexed id, uint price);
     event PropertySold(uint indexed id, address newOwner, uint price);
 
     modifier onlyNotary() {
-        require(msg.sender == notary, "Seul le notaire peut executer cette action");
+        require(msg.sender == notary, "Only notary can execute this");
         _;
     }
 
     constructor(address _notary) {
-        require(_notary != address(0), "Adresse notaire invalide");
+        require(_notary != address(0), "Invalid notary address");
         contractOwner = msg.sender;
         notary = _notary;
     }
@@ -46,18 +45,23 @@ contract RealEstate {
         newProperty.id = propertyCount;
         newProperty.location = _location;
         newProperty.price = _price;
-        newProperty.owner = notary;       // Le notaire est le propriétaire initial
-        newProperty.forSale = false;       // Pas en vente directement
+        newProperty.owner = notary;
+        newProperty.forSale = false;
 
-        // Transaction initiale pour l'enregistrement de l'achat par le notaire
-        newProperty.transactions.push(Transaction(notary, block.timestamp, _price));
+        // Add initial transaction: from notary to notary (initial registration)
+        newProperty.transactions.push(Transaction({
+            from: notary,
+            to: notary,
+            timestamp: block.timestamp,
+            price: _price
+        }));
 
         emit PropertyAdded(propertyCount, _location, _price);
     }
 
     function setForSale(uint _id, uint _price) public {
         require(_id > 0 && _id <= propertyCount, "Property does not exist");
-        require(properties[_id].owner == msg.sender, "Vous n'etes pas le proprietaire");
+        require(properties[_id].owner == msg.sender, "Not the owner");
 
         properties[_id].forSale = true;
         properties[_id].price = _price;
@@ -69,18 +73,24 @@ contract RealEstate {
         require(_id > 0 && _id <= propertyCount, "Property does not exist");
         Property storage prop = properties[_id];
 
-        require(prop.forSale, "Bien non disponible a la vente");
-        require(msg.value == prop.price * 1 ether, "Montant incorrect");
+        require(prop.forSale, "Property not for sale");
+        require(msg.value == prop.price, "Incorrect ETH sent"); // price is already in Wei
 
         address previousOwner = prop.owner;
 
-        // Transfert des fonds à l'ancien propriétaire
         if (previousOwner != address(0)) {
             payable(previousOwner).transfer(msg.value);
         }
 
+        // Add transaction with correct from/to/timestamp
+        prop.transactions.push(Transaction({
+            from: previousOwner,
+            to: msg.sender,
+            timestamp: block.timestamp,
+            price: prop.price
+        }));
+
         prop.owner = msg.sender;
-        prop.transactions.push(Transaction(msg.sender, block.timestamp, prop.price));
         prop.forSale = false;
 
         emit PropertySold(_id, msg.sender, prop.price);
@@ -101,7 +111,6 @@ contract RealEstate {
         return propertyCount;
     }
 
-    // Fonction de test
     function test() public pure returns (string memory) {
         return "RealEstate contract is working!";
     }
